@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diario di sangue</title>
+<link href="https://fonts.googleapis.com/css2?family=Nosifer&family=Special+Elite&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--nero:#080203;--sangue:#8f0610;--vivo:#e0202b;--osso:#e6d9c3}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at top,#2a0306,var(--nero) 65%) fixed var(--nero);color:var(--osso);font:18px/1.7 "Special Elite",Georgia,serif}
+#colature{position:absolute;top:0;left:0;width:100%;height:14px;background:var(--sangue);display:flex;justify-content:space-around;align-items:flex-start}
+#colature i{width:9px;margin-top:10px;background:var(--sangue);border-radius:0 0 9px 9px;animation:cola 5s ease-out both}
+@keyframes cola{from{height:0}}
+main{max-width:680px;margin:auto;padding:150px 20px 60px}
+h1{font:400 clamp(1.7rem,7vw,3.2rem)/1.5 Nosifer,Impact,serif;color:var(--vivo);text-align:center;margin:0 0 50px;text-shadow:0 0 18px #700;animation:trema 6s infinite}
+@keyframes trema{0%,92%,96%,100%{opacity:1}94%{opacity:.25}98%{opacity:.6}}
+article{border-top:2px solid var(--sangue);padding:22px 0 30px}
+h2{color:var(--vivo);margin:0;font-weight:400}
+time{opacity:.65;font-size:.85em}
+p{white-space:pre-wrap;overflow-wrap:anywhere}
+input,textarea,button{font:inherit;color:var(--osso);background:#160506;border:1px solid var(--sangue);padding:10px;border-radius:3px}
+input,textarea{width:100%;margin-bottom:10px}
+button{cursor:pointer;margin:0 8px 8px 0}
+button:hover{background:var(--sangue)}
+:focus-visible{outline:2px solid var(--vivo)}
+#pannello{margin-bottom:40px}
+#candela{display:block;margin:30px auto;border:0;background:none;font-size:1.6rem}
+[hidden]{display:none!important}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</head>
+<body>
+<div id="colature" aria-hidden="true"></div>
+<main>
+<h1>Diario di sangue</h1>
+<section id="pannello" hidden>
+  <div id="accesso">
+    <input id="chiave" type="password" placeholder="Incolla il tuo token GitHub" autocomplete="off">
+    <button id="entra">Entra</button>
+  </div>
+  <div id="editor" hidden>
+    <input id="titolo" placeholder="Titolo">
+    <textarea id="testo" rows="8" placeholder="Cosa è successo oggi…"></textarea>
+    <button id="pubblica">Pubblica</button><button id="esci">Esci</button>
+  </div>
+  <div id="stato" role="status"></div>
+</section>
+<div id="post">Sto aprendo il diario…</div>
+<button id="candela" aria-label="Accesso autore">🕯️</button>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+for(let n=0;n<16;n++){const g=document.createElement('i');g.style.height=15+Math.random()*90+'px';g.style.animationDelay=Math.random()*2+'s';$('colature').append(g)}
+
+const host=location.hostname, utente=host.split('.')[0], cartella=location.pathname.split('/')[1];
+const repo=cartella&&!cartella.endsWith('.html')?cartella:host;
+const base=`https://api.github.com/repos/${utente}/${repo}`;
+let token='', posts=[], modifica=null;
+try{token=localStorage.getItem('diarioToken')||''}catch(e){}
+
+const gh=(url,opz={})=>fetch(url,{...opz,cache:'no-store',headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json'}});
+const codifica=s=>btoa(Array.from(new TextEncoder().encode(s),b=>String.fromCharCode(b)).join(''));
+const decodifica=s=>new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\n/g,'')),c=>c.charCodeAt(0)));
+
+async function leggi(){
+  const r=await gh(base+'/contents/posts.json');
+  if(r.status===404)return{lista:[]};
+  if(!r.ok)throw new Error(r.status);
+  const j=await r.json();
+  return{lista:JSON.parse(decodifica(j.content)),sha:j.sha};
+}
+async function salva(cambia){
+  const {lista,sha}=await leggi(), nuova=cambia(lista);
+  const r=await gh(base+'/contents/posts.json',{method:'PUT',body:JSON.stringify({message:'diario',content:codifica(JSON.stringify(nuova)),sha})});
+  if(!r.ok)throw new Error(r.status);
+  posts=nuova;mostra();
+}
+function el(tag,testo){const e=document.createElement(tag);e.textContent=testo;return e}
+function mostra(){
+  $('post').replaceChildren();
+  if(!posts.length)$('post').textContent='Le pagine sono ancora vuote…';
+  [...posts].sort((a,b)=>b.d.localeCompare(a.d)).forEach(p=>{
+    const a=document.createElement('article');
+    a.append(el('h2',p.t),el('time',new Date(p.d).toLocaleDateString('it-IT',{day:'numeric',month:'long',year:'numeric'})),el('p',p.x));
+    if(!$('editor').hidden){
+      const m=el('button','Modifica'), c=el('button','Cancella');
+      m.onclick=()=>{modifica=p.id;$('titolo').value=p.t;$('testo').value=p.x;$('pubblica').textContent='Salva modifiche';scrollTo(0,0)};
+      c.onclick=async()=>{if(confirm('Cancellare questa pagina?'))try{await salva(l=>l.filter(q=>q.id!==p.id))}catch(e){errore(e)}};
+      a.append(m,c);
+    }
+    $('post').append(a);
+  });
+}
+const errore=e=>$('stato').textContent=`Non ha funzionato (errore ${e.message}). Controlla il token e il permesso "Contents: Read and write".`;
+
+async function entra(){
+  if(!host.endsWith('.github.io'))return $('stato').textContent='La scrittura funziona solo quando il sito è online su github.io.';
+  try{
+    const r=await gh(base);
+    if(!r.ok||!(await r.json()).permissions?.push)throw new Error(r.status);
+    posts=(await leggi()).lista;
+    try{localStorage.setItem('diarioToken',token)}catch(e){}
+    $('accesso').hidden=true;$('editor').hidden=false;$('pannello').hidden=false;$('stato').textContent='';mostra();
+  }catch(e){errore(e)}
+}
+$('candela').onclick=()=>{$('pannello').hidden=!$('pannello').hidden;scrollTo(0,0)};
+$('entra').onclick=()=>{token=$('chiave').value.trim();$('chiave').value='';entra()};
+$('esci').onclick=()=>{try{localStorage.removeItem('diarioToken')}catch(e){}location.reload()};
+$('pubblica').onclick=async()=>{
+  const t=$('titolo').value.trim(), x=$('testo').value.trim();
+  if(!t||!x)return $('stato').textContent='Scrivi sia il titolo sia il testo.';
+  $('pubblica').disabled=true;$('stato').textContent='Sto pubblicando…';
+  try{
+    await salva(l=>modifica?l.map(p=>p.id===modifica?{...p,t,x}:p):[...l,{id:Date.now(),d:new Date().toISOString(),t,x}]);
+    modifica=null;$('titolo').value=$('testo').value='';$('pubblica').textContent='Pubblica';
+    $('stato').textContent='Pubblicato. Gli altri lo vedranno tra un minuto o due.';
+  }catch(e){errore(e)}
+  $('pubblica').disabled=false;
+};
+
+fetch('posts.json?v='+Date.now()).then(r=>r.ok?r.json():[]).catch(()=>[]).then(l=>{posts=l;mostra();if(token)entra()});
+</script>
+</body>
+</html>
